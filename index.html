@@ -98,6 +98,11 @@
 </head>
 <body>
 <div class="wrap">
+  <div id="shareBanner" style="display:none;background:#1f2a44;border:1px solid var(--accent);border-radius:var(--radius);padding:12px 14px;margin-bottom:14px">
+    <div style="font-weight:600" id="shareMsg"></div>
+    <div class="sub" style="margin-top:4px">إذا الموعد موجود عندك من قبل بيتحدّث، والجديد بينضاف.</div>
+    <div class="tools"><button class="btn primary" id="shareAdd">إضافة إلى مواعيدي</button><button class="btn" id="shareSkip">تجاهل</button></div>
+  </div>
   <h1>لوحة مواعيد المشروع</h1>
   <div class="sub">سجّل مواعيد العملاء لكل يوم في الأسبوع، وتابع الدخل والإنجاز.</div>
 
@@ -113,6 +118,7 @@
     <div class="title" id="weekTitle"></div>
     <button class="btn" id="nextW">التالي ←</button>
     <button class="btn" id="thisW">هذا الأسبوع</button>
+    <button class="btn primary" id="shareW">📤 مشاركة الأسبوع</button>
   </div>
   <input class="search" id="search" placeholder="ابحث باسم العميل أو الرقم أو المنطقة…">
 
@@ -311,6 +317,38 @@ $('bkGo').onclick=async()=>{
   let d;try{d=JSON.parse($('bk').value);if(!Array.isArray(d.appts))throw 0}catch{toast('النص غير صالح');return}
   if(await ask('استبدال البيانات الحالية بالنسخة المستوردة؟')){db={appts:d.appts,follow:d.follow||{}};save();render();toast('تم الاستيراد');$('bk').style.display='none';$('bkGo').style.display='none'}
 };
+// ===== مشاركة الأسبوع برابط =====
+const F=['id','name','phone','area','date','from','to','price','unit','status','notes'];
+function b64e(str){return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function b64d(str){str=str.replace(/-/g,'+').replace(/_/g,'/');while(str.length%4)str+='=';return decodeURIComponent(escape(atob(str)))}
+$('shareW').onclick=async()=>{
+  const list=sortA(weekAppts());
+  if(!list.length){toast('ما فيه مواعيد في هذا الأسبوع');return}
+  const payload={w:iso(weekStart),a:list.map(x=>F.map(k=>x[k]??''))};
+  const url=location.origin+location.pathname+'#s='+b64e(JSON.stringify(payload));
+  const text=`مواعيد الأسبوع ${dm(weekStart)} - ${dm(addDays(weekStart,6))} (${list.length} موعد)`;
+  try{if(navigator.share){await navigator.share({title:'مواعيد الأسبوع',text,url});return}}catch(e){if(e&&e.name==='AbortError')return}
+  location.href='https://wa.me/?text='+encodeURIComponent(text+'\n'+url);
+};
+let incoming=null;
+function readShare(){
+  const m=location.hash.match(/^#s=(.+)$/);if(!m)return;
+  try{const d=JSON.parse(b64d(m[1]));
+    incoming={w:d.w,a:d.a.map(r=>Object.fromEntries(F.map((k,i)=>[k,String(r[i]??'')])))};
+    incoming.a.forEach(x=>{if(!ST[x.status])x.status='pending';if(!/^\d{4}-\d\d-\d\d$/.test(x.date))throw 0});
+    weekStart=startOfWeek(parse(incoming.w));
+    $('shareMsg').innerHTML=`وصلتك مواعيد أسبوع <span class="ltr">${dm(weekStart)} - ${dm(addDays(weekStart,6))}</span> (${incoming.a.length} موعد)`;
+    $('shareBanner').style.display='block';
+  }catch{toast('رابط المشاركة غير صالح')}
+  history.replaceState(null,'',location.pathname);
+}
+$('shareAdd').onclick=()=>{
+  if(!incoming)return;
+  incoming.a.forEach(x=>{const i=db.appts.findIndex(a=>a.id===x.id);i>=0?db.appts[i]=x:db.appts.push(x)});
+  save();$('shareBanner').style.display='none';render();toast('تمت الإضافة');incoming=null;
+};
+$('shareSkip').onclick=()=>{$('shareBanner').style.display='none';incoming=null};
+readShare();
 render();
 </script>
 </body>
